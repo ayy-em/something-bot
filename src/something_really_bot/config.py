@@ -74,11 +74,11 @@ class Settings(BaseSettings):
         ),
     )
     openai_model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-6-luna",
         description="OpenAI chat model used by the fallback handler.",
     )
     openai_parody_model: str = Field(
-        default="gpt-5.2",
+        default="gpt-6.1-terra",
         description=(
             "OpenAI chat model used for the voice-memo parody roast (#63). "
             "Kept separate from ``openai_model`` on purpose: the roast wants "

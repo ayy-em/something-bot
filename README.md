@@ -141,12 +141,11 @@ To add, remove, or reorder features, edit `commands.yaml`. A CI test enforces ev
 - **Video downloader** — auto-downloads TikTok/Reels links shared in chat
 - **Voice transcription** — transcribes voice messages via OpenAI Whisper
 - **File storage** — uploads photos/documents to GCS
-- **OpenAI fallback** — replies to unmatched text via GPT-4o-mini
+- **OpenAI fallback** — replies to unmatched text via gpt-6-luna
 
 ## Channels you should totally check out
 
 - https://t.me/maymays_unlimited - English - Three memes a day, every day
-- https://t.me/vice_news - English - This bot scrapes Vice news and posts a story every day
 - https://t.me/rfn_didyouknow - English - "Did you know?" fresh fun facts and interesting trivia
 - https://t.me/adam24live - Russian - News, short stories and funny pics about Amsterdam
 - https://t.me/ayy_maps - Russian - Are you a fan of maps or a data geek?
