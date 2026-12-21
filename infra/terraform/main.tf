@@ -291,6 +291,35 @@ resource "google_secret_manager_secret" "elevenlabs_api_key" {
   depends_on = [google_project_service.enabled]
 }
 
+# Optional remote download backend settings. Placeholders only — add
+# versions out-of-band, never in Terraform state:
+#   printf '%s' "<value>" | gcloud secrets versions add <SECRET_ID> \
+#     --project=<project> --data-file=-
+# deploy.yml maps each one into Cloud Run only once a version exists; with
+# DOWNLOADER_API_URL unmapped the bot keeps its built-in downloader.
+locals {
+  optional_downloader_secrets = toset([
+    "DOWNLOADER_API_URL",
+    "DOWNLOADER_API_TOKEN",
+    "DOWNLOADER_CF_ACCESS_CLIENT_ID",
+    "DOWNLOADER_CF_ACCESS_CLIENT_SECRET",
+    "ADMIN_NOTIFY_CHAT_ID",
+  ])
+}
+
+resource "google_secret_manager_secret" "optional_downloader" {
+  for_each = local.optional_downloader_secrets
+
+  project   = var.project_id
+  secret_id = each.value
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
 # --------------------------------------------------------------------------- #
 # Secret access for the Cloud Run runtime service account
 # --------------------------------------------------------------------------- #
@@ -347,6 +376,25 @@ resource "google_secret_manager_secret_iam_member" "cloudrun_elevenlabs" {
 resource "google_secret_manager_secret_iam_member" "deployer_elevenlabs" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.elevenlabs_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "cloudrun_optional_downloader" {
+  for_each = google_secret_manager_secret.optional_downloader
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.cloudrun.email}"
+}
+
+# deploy.yml probes these secrets to decide whether to map them into Cloud Run.
+resource "google_secret_manager_secret_iam_member" "deployer_optional_downloader" {
+  for_each = google_secret_manager_secret.optional_downloader
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.deployer.email}"
 }
@@ -516,6 +564,7 @@ resource "google_cloud_run_v2_service" "main" {
     google_secret_manager_secret_iam_member.cloudrun_webhook_secret,
     google_secret_manager_secret_iam_member.cloudrun_openai,
     google_secret_manager_secret_iam_member.cloudrun_elevenlabs,
+    google_secret_manager_secret_iam_member.cloudrun_optional_downloader,
     google_secret_manager_secret_iam_member.cloudrun_postgres_dsn,
     google_secret_manager_secret_iam_member.cloudrun_postgres_instance,
     google_secret_manager_secret_iam_member.cloudrun_something_group_chat_id,

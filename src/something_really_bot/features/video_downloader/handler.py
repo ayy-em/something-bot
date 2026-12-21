@@ -27,12 +27,33 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from something_really_bot.features.video_downloader.detector import DetectedVideo, detect
+from something_really_bot.config import get_settings
+from something_really_bot.features.video_downloader.detector import (
+    DetectedVideo,
+    detect,
+    detect_remote,
+    redact_url,
+)
 from something_really_bot.features.video_downloader.downloader import (
     DownloadedVideo,
     VideoDownloadError,
     VideoTooLargeError,
     download,
+)
+from something_really_bot.features.video_downloader.remote_client import (
+    RemoteDownloaderClient,
+    RemoteDownloaderConfig,
+    RemoteDownloadError,
+)
+from something_really_bot.features.video_downloader.remote_flow import (
+    AdminNotifier,
+    RecentMessages,
+    RemoteVideoSource,
+    RequestInfo,
+    outcome_code,
+    remote_user_message,
+    telegram_rejection_message,
+    track,
 )
 from something_really_bot.features.video_downloader.storage import JobRow, VideoJobStorage
 from something_really_bot.file_storage.gcs import GCSStorage, get_gcs_storage
@@ -131,6 +152,11 @@ class _BackgroundContext:
     # text. ``None`` when the ack send failed — we fall back to a
     # fresh ``send_message`` for the error path in that case.
     ack_message_id: int | None = None
+    # Set when the remote download backend handles this platform; ``None``
+    # keeps the built-in yt-dlp path.
+    remote_source: RemoteVideoSource | None = None
+    admin_notifier: AdminNotifier | None = None
+    admin_request_note: Any = None
 
 
 class VideoDownloaderHandler:
@@ -147,27 +173,58 @@ class VideoDownloaderHandler:
         job_storage_factory: Callable[[], VideoJobStorage | None] = (
             lambda: _build_job_storage_or_none()
         ),
+        remote_source_factory: Callable[[], RemoteVideoSource | None] = (
+            lambda: get_remote_video_source()
+        ),
+        admin_chat_id_factory: Callable[[], int | None] = (
+            lambda: get_settings().admin_notify_chat_id
+        ),
+        recent_messages: RecentMessages | None = None,
     ) -> None:
         self._schedule = scheduler
         self._gcs_factory = gcs_storage_factory
         self._tg_factory = telegram_client_factory
         self._jobs_factory = job_storage_factory
+        self._remote_factory = remote_source_factory
+        self._admin_chat_id_factory = admin_chat_id_factory
+        self._recent = recent_messages or RecentMessages()
+
+    def _detect(self, text: str) -> tuple[DetectedVideo | None, RemoteVideoSource | None]:
+        remote = self._remote_factory()
+        if remote is not None:
+            return detect_remote(text), remote
+        return detect(text), None
 
     def matches(self, update: ParsedUpdate, _ctx: BotContext) -> bool:
         if not isinstance(update, PrivateMessage | GroupMessage | SupergroupMessage):
             return False
         if not isinstance(update.content, TextContent):
             return False
-        return detect(update.content.text) is not None
+        return self._detect(update.content.text)[0] is not None
 
     async def handle(self, update: ParsedUpdate, ctx: BotContext) -> HandlerResult:
         assert isinstance(update, PrivateMessage | GroupMessage | SupergroupMessage)
         assert isinstance(update.content, TextContent)
-        video = detect(update.content.text)
+        video, remote = self._detect(update.content.text)
         if video is None:  # pragma: no cover — matches() ruled this out
             return HandlerResult(handled=True, handler_name=self.name)
 
         telegram_client = self._tg_factory()
+
+        admin_notifier: AdminNotifier | None = None
+        admin_request_note: Any = None
+        if remote is not None:
+            # A redelivered webhook update must not start a second job.
+            if not self._recent.check_and_add(update.chat_id, update.message_id):
+                _logger.info(
+                    "video_downloader_duplicate_ignored",
+                    extra={"chat_id": update.chat_id, "message_id": update.message_id},
+                )
+                return HandlerResult(handled=True, handler_name=self.name)
+            admin_chat_id = self._admin_chat_id_factory()
+            if admin_chat_id is not None:
+                admin_notifier = AdminNotifier(telegram_client, admin_chat_id, self._schedule)
+                admin_request_note = admin_notifier.request_received(_request_info(update, video))
         ack_text = get_ack_template(video.platform)
 
         # Best-effort ack — we want to fail open: if Telegram is flaky,
@@ -214,8 +271,13 @@ class VideoDownloaderHandler:
                 ctx.persistence.record_event if ctx.persistence is not None else None
             ),
             ack_message_id=ack_message_id,
+            remote_source=remote,
+            admin_notifier=admin_notifier,
+            admin_request_note=admin_request_note,
         )
-        self._schedule(_run_background(bg))
+        task = self._schedule(_run_background(bg))
+        if remote is not None:
+            track(task)
 
         return HandlerResult(handled=True, handler_name=self.name)
 
@@ -239,7 +301,7 @@ async def _run_background(ctx: _BackgroundContext) -> None:
             _logger.warning(
                 "video_downloader_job_insert_failed",
                 extra={
-                    "url": ctx.video.url,
+                    "url": redact_url(ctx.video.url),
                     "exception_type": type(exc).__name__,
                 },
             )
@@ -258,7 +320,14 @@ async def _run_background(ctx: _BackgroundContext) -> None:
         tmp_root = Path(tempfile.mkdtemp(prefix="ytdl_"))
         cleanup_dir = tmp_root
         try:
-            download_result = await download(ctx.video.url, output_dir=tmp_root)
+            if ctx.remote_source is not None:
+                download_result = await ctx.remote_source.download(ctx.video, output_dir=tmp_root)
+            else:
+                download_result = await download(ctx.video.url, output_dir=tmp_root)
+        except RemoteDownloadError as exc:
+            error_class = type(exc).__name__
+            error_message = outcome_code(exc)
+            user_facing_error = remote_user_message(exc, _platform_label(ctx.video.platform))
         except VideoTooLargeError as exc:
             error_class = type(exc).__name__
             error_message = str(exc)
@@ -322,7 +391,11 @@ async def _run_background(ctx: _BackgroundContext) -> None:
                 except TelegramSendError as exc:
                     error_class = type(exc).__name__
                     error_message = str(exc)
-                    user_facing_error = _ERROR_MESSAGE_SEND_FAILED
+                    user_facing_error = (
+                        telegram_rejection_message(exc)
+                        if ctx.remote_source is not None
+                        else _ERROR_MESSAGE_SEND_FAILED
+                    )
                 else:
                     if job_id is not None and ctx.job_storage is not None:
                         try:
@@ -343,6 +416,10 @@ async def _run_background(ctx: _BackgroundContext) -> None:
                             f"{ctx.video.platform} {object_key} {download_result.size_bytes}B"
                         ),
                         occurred_at=received_at,
+                    )
+                    await _notify_admin_outcome(
+                        ctx,
+                        f"Delivered ({download_result.size_bytes / 1_000_000:.1f} MB)",
                     )
                     return
 
@@ -368,9 +445,30 @@ async def _run_background(ctx: _BackgroundContext) -> None:
                 details=f"{error_class}: {error_message}",
                 occurred_at=datetime.now(UTC),
             )
+            await _notify_admin_outcome(ctx, f"Failed: {error_message or error_class}")
     finally:
         if cleanup_dir is not None:
             _cleanup_dir(cleanup_dir)
+
+
+async def _notify_admin_outcome(ctx: _BackgroundContext, text: str) -> None:
+    if ctx.admin_notifier is None:
+        return
+    await ctx.admin_notifier.outcome(ctx.admin_request_note, text)
+
+
+def _request_info(update: _SupportedMessage, video: DetectedVideo) -> RequestInfo:
+    user = update.from_user
+    display = " ".join(p for p in (user.first_name, user.last_name) if p) or "(no name)"
+    return RequestInfo(
+        url=video.url,
+        platform=_platform_label(video.platform),
+        user_id=user.id,
+        user_display_name=display,
+        username=user.username,
+        chat_id=update.chat_id,
+        chat_title=getattr(update, "chat_title", None),
+    )
 
 
 async def _safe_delete_ack(ctx: _BackgroundContext) -> None:
@@ -467,6 +565,15 @@ def _build_job_storage_or_none() -> VideoJobStorage | None:
     if storage is None:
         return None
     return VideoJobStorage(storage)
+
+
+@lru_cache(maxsize=1)
+def get_remote_video_source() -> RemoteVideoSource | None:
+    """Remote source when ``DOWNLOADER_API_URL`` is configured, else ``None``."""
+    config = RemoteDownloaderConfig.from_settings(get_settings())
+    if config is None:
+        return None
+    return RemoteVideoSource(RemoteDownloaderClient(config))
 
 
 @lru_cache(maxsize=1)

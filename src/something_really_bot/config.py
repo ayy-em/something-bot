@@ -275,6 +275,52 @@ class Settings(BaseSettings):
         ),
     )
 
+    # --- Optional remote download backend ---
+    # Validated as a group by ``features.video_downloader.remote_config``
+    # at startup, so a misconfiguration fails with a readable message
+    # instead of a pydantic dump of the raw environment.
+    downloader_api_url: str | None = Field(
+        default=None,
+        description=(
+            "Base URL of the remote download service. When unset, every "
+            "platform uses the built-in yt-dlp downloader."
+        ),
+    )
+    downloader_api_token: SecretStr | None = Field(
+        default=None, description="Bearer token for the remote download service."
+    )
+    downloader_cf_access_client_id: SecretStr | None = Field(
+        default=None, description="Optional access client id sent with every API call."
+    )
+    downloader_cf_access_client_secret: SecretStr | None = Field(
+        default=None, description="Optional access client secret sent with every API call."
+    )
+    downloader_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    downloader_max_wait_seconds: float = Field(
+        default=180.0, gt=0, description="Budget per job, measured from submission."
+    )
+    downloader_max_filesize_mb: float = Field(
+        default=50.0, gt=0, description="Sent as options.max_filesize_mb."
+    )
+    admin_notify_chat_id: int | None = Field(
+        default=None,
+        description="Chat that receives a note for every remote download request.",
+    )
+
+    @field_validator(
+        "downloader_api_url",
+        "downloader_api_token",
+        "downloader_cf_access_client_id",
+        "downloader_cf_access_client_secret",
+        "admin_notify_chat_id",
+        mode="before",
+    )
+    @classmethod
+    def _blank_is_unset(cls, raw: Any) -> Any:
+        if isinstance(raw, str) and not raw.strip():
+            return None
+        return raw.strip() if isinstance(raw, str) else raw
+
     @field_validator("telegram_qa_user_ids", mode="before")
     @classmethod
     def _parse_qa_users(cls, raw: Any) -> Any:

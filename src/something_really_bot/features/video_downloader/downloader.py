@@ -14,6 +14,7 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 
+from something_really_bot.features.video_downloader.detector import redact_url
 from something_really_bot.features.video_downloader.http_headers import get_random_headers
 from something_really_bot.logging import get_logger
 
@@ -60,7 +61,7 @@ async def download(url: str, *, output_dir: Path) -> DownloadedVideo:
     except Exception as exc:  # noqa: BLE001 — funnel everything yt-dlp raises
         _logger.warning(
             "yt_dlp_failed",
-            extra={"url": url, "exception_type": type(exc).__name__},
+            extra={"url": redact_url(url), "exception_type": type(exc).__name__},
         )
         raise VideoDownloadError(str(exc)) from exc
 

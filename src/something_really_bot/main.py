@@ -51,6 +51,10 @@ from something_really_bot.features.tiktok_reminder.handler import TikTokReminder
 from something_really_bot.features.video_downloader.handler import (
     get_video_downloader_handler,
 )
+from something_really_bot.features.video_downloader.remote_client import (
+    RemoteDownloaderConfig,
+)
+from something_really_bot.features.video_downloader.remote_flow import shutdown_in_flight
 from something_really_bot.features.voice_transcription.backfill import (
     VoiceTranscriptionBackfillJob,
 )
@@ -187,8 +191,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     up severity and ``jsonPayload`` fields (#28).
     """
     configure_logging()
-    get_settings()
+    # Fails the boot with a readable message when the optional remote
+    # download backend is half-configured.
+    RemoteDownloaderConfig.from_settings(get_settings())
     yield
+    await shutdown_in_flight()
 
 
 app = FastAPI(

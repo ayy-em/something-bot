@@ -118,6 +118,29 @@ this feature:
 
 No new secrets. The Postgres wiring already added for #31 is reused.
 
+## Optional remote download backend
+
+When `DOWNLOADER_API_URL` is set, Instagram and TikTok links (matched by
+parsed hostname, see `detector.detect_remote`) are downloaded through an
+external job API (`remote_client.py`) instead of yt-dlp; delivery, GCS
+storage and job rows are unchanged. Unset, everything uses yt-dlp as
+before. There is no automatic fallback between the two
+(`remote_flow.REMOTE_FALLBACK_TO_NATIVE`).
+
+| Variable                             | Default | Notes                                       |
+| ------------------------------------ | ------- | ------------------------------------------- |
+| `DOWNLOADER_API_URL`                 | unset   | e.g. `https://downloader.example.com`       |
+| `DOWNLOADER_API_TOKEN`               | —       | `<secret>`; required when the URL is set    |
+| `DOWNLOADER_CF_ACCESS_CLIENT_ID`     | unset   | set together with the secret, or neither    |
+| `DOWNLOADER_CF_ACCESS_CLIENT_SECRET` | unset   | `<secret>`                                  |
+| `DOWNLOADER_POLL_INTERVAL_SECONDS`   | `2`     |                                             |
+| `DOWNLOADER_MAX_WAIT_SECONDS`        | `180`   | from submission, queue time included        |
+| `DOWNLOADER_MAX_FILESIZE_MB`         | `50`    | keep ≤ the Bot API upload limit (50 MB)     |
+| `ADMIN_NOTIFY_CHAT_ID`               | unset   | the chat must have started the bot first    |
+
+All are Secret Manager secrets created empty by Terraform; `deploy.yml`
+maps each into Cloud Run only once it has a version.
+
 ## Tests
 
 * `tests/unit/features/test_video_downloader_detector.py` — URL

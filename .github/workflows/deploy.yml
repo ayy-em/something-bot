@@ -116,6 +116,17 @@ jobs:
           else
             echo "::notice::ELEVENLABS_API_KEY has no accessible version; roast TTS falls back to OpenAI."
           fi
+          # Optional remote download backend settings: each is mapped only
+          # once it has a version. Unmapped DOWNLOADER_API_URL keeps the
+          # built-in downloader for every platform.
+          for name in DOWNLOADER_API_URL DOWNLOADER_API_TOKEN \
+              DOWNLOADER_CF_ACCESS_CLIENT_ID DOWNLOADER_CF_ACCESS_CLIENT_SECRET \
+              ADMIN_NOTIFY_CHAT_ID; do
+            if gcloud secrets versions access latest \
+                --project="${PROJECT_ID}" --secret="${name}" >/dev/null 2>&1; then
+              extra="${extra},${name}=${name}:latest"
+            fi
+          done
           echo "extra=${extra}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve Cloud Run service URL
