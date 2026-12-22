@@ -24,7 +24,7 @@ photo, bot replies with the extracted text in italics.
 ## OCR implementation
 
 Uses `chat.completions.create` with the configured chat model
-(`OPENAI_MODEL`, defaults to `gpt-4o-mini`). Image is encoded as a
+(`OPENAI_MODEL`, defaults to `gpt-6-luna`). Image is encoded as a
 base64 `data:` URL in the `image_url` content part. System prompt
 instructs the model to act as an OCR engine and return literal text
 only, falling back to the sentinel `NO_TEXT` when nothing readable is

@@ -577,6 +577,13 @@ Matched anywhere in the text:
 Profile pages and discover pages are intentionally excluded. If both
 platforms appear, Instagram wins.
 
+When the optional remote download backend is configured
+(`DOWNLOADER_API_URL`, see the feature README), Instagram and TikTok
+links are instead matched by parsed hostname — posts, Reels, TV, share
+links and short links — and downloaded through that service's job API.
+Delivery, persistence and error reporting are shared with the yt-dlp
+path; there is no automatic fallback between the two.
+
 ### Download model
 
 `yt-dlp` (sync, run inside `asyncio.to_thread`) downloads to a per-job
@@ -619,8 +626,8 @@ generic bot bug.
 
 ### Cloud Run resource implications
 
-The Cloud Run service defaults are bumped to 2 vCPU / 2 GiB / 300 s
-timeout / concurrency 8 in `infra/terraform/variables.tf` to fit
+The Cloud Run service runs at 1 vCPU / 1 GiB / 300 s timeout /
+concurrency 8 (`infra/terraform/variables.tf`), sized to fit
 `yt-dlp` + `ffmpeg` + a 50 MiB upload. The runtime image installs
 `ffmpeg` from apt; `yt-dlp` ships as a runtime Python dep.
 
@@ -660,7 +667,7 @@ this feature.
 2. Upload to GCS under
    `voice_transcription_requests/{chat_id}/{message_id}/voice_{file_unique_id}.ogg`.
 3. Transcribe via OpenAI `audio.transcriptions.create` with
-   `model="gpt-4o-transcribe"`.
+   `model="gpt-transcribe"`.
 4. For memos over 2 minutes: one `chat.completions.create` call with
    `response_format=json_object` returns `{"summary": "...", "emotion": "..."}`.
    Memos at or under 2 minutes skip this step.
@@ -953,7 +960,7 @@ Terraform should define, at minimum:
 
 ### Cloud Run Settings
 
-Cloud Run settings should be proposed through an RFC/task before final implementation.
+Cloud Run settings should be proposed through an RFC/task before final implementation. (Current values: `cloudrun_settings` in `infra/terraform/variables.tf`; see §18.)
 
 The proposal should cover:
 
@@ -1003,7 +1010,13 @@ POSTGRES_INSTANCE
 GOOGLE_OAUTH_SECRET_JSON
 GOOGLE_OAUTH_CLIENT_ID
 GSC_OAUTH_REFRESH_TOKEN
+SOMETHING_GROUP_CHAT_ID
+MANUAL_JOB_TOKEN
 ```
+
+Optional (the feature degrades or stays off when unset):
+`ELEVENLABS_API_KEY`, and the `DOWNLOADER_*` / `ADMIN_NOTIFY_CHAT_ID`
+values listed in the video downloader README.
 
 `POSTGRES_DSN` and `POSTGRES_INSTANCE` together drive the shared Cloud SQL connection described in §6.8.1: the DSN supplies user/password/database; the instance connection name is read at deploy time (passed to `--add-cloudsql-instances`) and at runtime (used to mount the Auth Proxy socket and override the DSN host). The instance secret is also readable by the deployer SA so the deploy workflow can pass it to `gcloud`.
 
@@ -1327,6 +1340,12 @@ Feature-by-feature migration is tracked in the umbrella issue #21. Each migrated
 ## 18. Known Unknowns / Required RFCs
 
 The implementation agent must create short RFC/proposal documents or issue descriptions for the following before implementation where applicable.
+
+Status: 18.1 is decided in `docs/decisions/0001-bigquery-schema.md`,
+18.2 in `docs/decisions/0002-async-file-processing.md` (inline
+`asyncio.create_task` with `cpu_idle = false`), and 18.3 is settled in
+`infra/terraform/variables.tf` (revisit pending in
+`docs/decisions/0004-eliminating-idle-billing.md`). 18.4 is still open.
 
 ### 18.1 BigQuery Schema RFC
 

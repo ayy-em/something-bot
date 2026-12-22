@@ -121,8 +121,8 @@ Markdown is synced from the developer's machine via
 gitignored. Bucket versioning is enabled, so an accidental local-side
 deletion can be recovered with `pull` of a prior version.
 
-Defaults: `gpt-4o-mini`, 25s timeout (the Cloud Run request timeout is
-60s, leaving headroom for the orchestrator's persistence work).
+Defaults: `gpt-6-luna`, 25s timeout (the Cloud Run request timeout is
+300s, leaving headroom for the orchestrator's persistence work).
 Failures (timeouts, rate limits, no API key) degrade gracefully — the
 handler returns a deterministic apology reply and sets `HandlerResult.error`
 so the webhook records a `handler_errored` event in `processing_events`.
@@ -133,8 +133,8 @@ Four OpenAI model knobs, deliberately separate:
 
 | Setting | Default | Used by |
 | --- | --- | --- |
-| `OPENAI_MODEL` | `gpt-4o-mini` | chat fallback, OCR, voice-memo summary/emotion |
-| `OPENAI_PARODY_MODEL` | `gpt-5.2` | voice-memo parody roast (#63) |
+| `OPENAI_MODEL` | `gpt-6-luna` | chat fallback, OCR, voice-memo summary/emotion |
+| `OPENAI_PARODY_MODEL` | `gpt-6.1-terra` | voice-memo parody roast (#63) |
 | `OPENAI_TTS_MODEL` | `gpt-4o-mini-tts` | speaking the roast (#63) |
 | `OPENAI_TTS_VOICE` | `marin` | ditto |
 

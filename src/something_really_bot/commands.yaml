@@ -86,14 +86,14 @@ features:
     description: "Send me a voice memo — I'll reply with a transcript, summary, and emotion read."
 
   - handler_name: video_downloader.fetch
-    description: "Send an Instagram Reel or TikTok link — I'll fetch the video."
+    description: "Send an Instagram or TikTok video link — I'll fetch the video."
 
   - handler_name: file_storage.download
     description: "Send me a photo or document — I'll save it to the cloud."
     show_in_help: false
 
   - handler_name: openai_fallback
-    description: "Simply chat with me — I'll reply at any time, day or night. Powered by GPT-4o-mini. (Though I suffer from amnesia, so I can't remember our conversations.)"
+    description: "Simply chat with me — I'll reply at any time, day or night. Powered by gpt-6-luna. (Though I suffer from amnesia, so I can't remember our conversations.)"
 
   # --- Hidden handlers (not shown in /help) ---
   - handler_name: hello_world.parrot

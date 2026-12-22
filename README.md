@@ -34,24 +34,26 @@ uv run ruff format --check    # CI-friendly format check
 uv run uvicorn something_really_bot.main:app --reload   # serve locally on :8000
 ```
 
-The FastAPI shell currently exposes two routes:
+Routes:
 
 - `GET /health` → `{"status": "healthy"}` (Cloud Run liveness probe; `/healthz` is reserved by Google Frontend on `*.run.app`).
-- `POST /webhook` → `{"status": "ok"}` (hello-world; accepts any payload, no
-  validation — Telegram secret-header check + parsing land in #12 / #13).
+- `POST /webhook` — Telegram updates; rejected unless the `X-Telegram-Bot-Api-Secret-Token` header matches.
+- `POST /jobs/{name}` — scheduled jobs, called by Cloud Scheduler with an OIDC token.
+- `GET /jobs/{name}?token=…` — run a job by hand from a browser (`MANUAL_JOB_TOKEN`).
 
 The deployed Cloud Run URL is whatever `gcloud run services list --region=europe-west4`
 reports for `something-really-bot-cloudrun`.
 
 ## Docker
 
-`TELEGRAM_WEBHOOK_SECRET` is required at startup; the app crashes with a clear Pydantic `ValidationError` if it's missing. Any value works for local smoke tests.
+`TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_BOT_TOKEN` are required at startup; the app crashes with a clear Pydantic `ValidationError` if either is missing. Any values work for local smoke tests.
 
 ```bash
 docker build -t something-really-bot:dev .
 docker run --rm -p 8080:8080 \
   -e PORT=8080 \
   -e TELEGRAM_WEBHOOK_SECRET=local-dev-secret \
+  -e TELEGRAM_BOT_TOKEN=local-dev-token \
   something-really-bot:dev
 
 # Liveness probe (no header needed):
@@ -74,7 +76,7 @@ See [`docs/architecture.md`](./docs/architecture.md) for the package tree and wh
 
 ## CI/CD
 
-Three GitHub Actions workflows live under `.github/workflows/`:
+Four GitHub Actions workflows live under `.github/workflows/`:
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
@@ -122,11 +124,14 @@ To add, remove, or reorder features, edit `commands.yaml`. A CI test enforces ev
 | --- | --- |
 | `/start` | Welcome message + feature list |
 | `/help` | Show available commands |
-| `/next-reunion [YYYY-MM-DD]` | Set or view the next reunion date |
 | `/dutch` | Translate Dutch text to English |
-| `/make-sticker` | Convert an image to sticker-ready PNG |
+| `/make_sticker` | Convert an image to sticker-ready PNG |
 | `/ocr` | Extract text from an image |
 | `/summarize` | TL;DR a document |
+| `/ping` | Replies `pong` |
+| `/next_reunion [YYYY-MM-DD]` | Set or view the next reunion date (trusted users) |
+| `/next_reunion_duration` | Set or view the reunion length in days (trusted users) |
+| `/daily_message_qa` | Send today's daily message to this chat (trusted users) |
 
 ### Scheduled jobs
 
@@ -138,8 +143,8 @@ To add, remove, or reorder features, edit `commands.yaml`. A CI test enforces ev
 
 ### Passive features
 
-- **Video downloader** — auto-downloads TikTok/Reels links shared in chat
-- **Voice transcription** — transcribes voice messages via OpenAI Whisper
+- **Video downloader** — auto-downloads Instagram/TikTok video links shared in chat
+- **Voice transcription** — transcribes voice messages via OpenAI `gpt-transcribe`, with a summary and emotion read for longer memos
 - **File storage** — uploads photos/documents to GCS
 - **OpenAI fallback** — replies to unmatched text via gpt-6-luna
 

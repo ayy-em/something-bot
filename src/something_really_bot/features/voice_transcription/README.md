@@ -135,7 +135,7 @@ threshold that gates the summary. Both read the transcript and neither
 needs the other's output, so they run under one `asyncio.gather`;
 serializing them would add a whole chat round-trip to the wait.
 
-Two calls: `openai_parody_model` (default `gpt-5.2`) writes the roast,
+Two calls: `openai_parody_model` (default `gpt-6.1-terra`) writes the roast,
 then a TTS provider speaks it. The provider is switchable via
 `TTS_PROVIDER` (see [TTS providers](#tts-providers)). The parody model is deliberately *not*
 `Settings.openai_model` — that one is shared with the chat fallback and
